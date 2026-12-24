@@ -226,7 +226,7 @@ The session automatically tracks message structure including:
 
 ## Database schema
 
-AdvancedSQLiteSession extends the basic SQLite schema with three additional tables:
+AdvancedSQLiteSession extends the basic SQLite schema with four additional tables. The DDL below shows the schema after initialization, including columns the initializer adds when migrating an older database. It is a reference for inspecting a database, not migration instructions.
 
 ### message_structure table
 
@@ -253,11 +253,27 @@ CREATE TABLE message_structure (
 CREATE TABLE branch_reservations (
     session_id TEXT NOT NULL,
     branch_id TEXT NOT NULL,
+    active_since TIMESTAMP,
+    clear_generation INTEGER NOT NULL DEFAULT 0,
+    is_empty INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (session_id, branch_id)
 );
 ```
 
 This table atomically reserves branch IDs, including branches whose copied prefix is empty. Reservation rows are retained both when a branch is deleted and when the session is cleared, so stale session instances cannot merge history into a later branch that reused the same ID.
+
+A non-null `active_since` marks a branch that was explicitly activated, and records when. `is_empty` is `1` for a reserved branch that has no messages, so it stays distinguishable from a branch that was never used. `clear_generation` records the session's clear generation (see below) at the time the reservation was made or last filled.
+
+### session_clear_generations table
+
+```sql
+CREATE TABLE session_clear_generations (
+    session_id TEXT PRIMARY KEY,
+    generation INTEGER NOT NULL DEFAULT 0
+);
+```
+
+Clearing a session increments its `generation` instead of deleting reservation rows. Readers compare a reservation's `clear_generation` against the current generation, so branch pointers from before the clear are ignored as stale rather than removed.
 
 ### turn_usage table
 
